@@ -473,7 +473,7 @@ textarea.backup{width:100%;min-height:110px;font-family:var(--f-meta);font-size:
     <div class="view-head">
       <h1 class="display">Info</h1>
       <div class="brush" aria-hidden="true"></div>
-      <div class="meta">Version 0.9.12</div>
+      <div class="meta">Version 0.9.13</div>
     </div>
     <div class="info-grid">
       <article class="card"><div class="bd" style="gap:10px">
@@ -1221,7 +1221,8 @@ function cropFinish(full){
   box.addEventListener('pointerup',end);box.addEventListener('pointercancel',end);
   window.addEventListener('resize',()=>{if(!$('#sheet-crop').hidden)cropLayout()});
 })();
-async function lurePhotoFromCanvas(c){const full=await reencode(c,1200,.82),thumb=await reencode(c,520,.78);if(!full||!thumb)throw new Error('enc');return {full,thumb}}
+async function photoFromCanvas(c,max){const full=await reencode(c,max,.82),thumb=await reencode(c,520,.78);if(!full||!thumb)throw new Error('enc');return {full,thumb}}
+const lurePhotoFromCanvas=c=>photoFromCanvas(c,1200);
 const urlCache=new Map();
 async function photoURL(id,kind){
   const k=id+kind;if(urlCache.has(k))return urlCache.get(k);
@@ -1820,13 +1821,13 @@ function updateCatchHints(){
 }
 function renderFormPhotos(){
   const box=$('#c-photos');
-  box.innerHTML=S.formPhotos.map((p,i)=>`<figure><img alt="Foto ${i+1}" ${p.url?`src="${p.url}"`:`data-photo="${esc(p.id)}"`}><button type="button" data-act="rm-photo" data-i="${i}" aria-label="Foto entfernen">✕</button></figure>`).join('');
+  box.innerHTML=S.formPhotos.map((p,i)=>`<figure><img alt="Foto ${i+1}" ${p.url?`src="${p.url}"`:`data-photo="${esc(p.id)}"`}><button type="button" data-act="rm-photo" data-i="${i}" aria-label="Foto entfernen">✕</button><button type="button" class="crop-btn" data-act="crop-catch-photo" data-i="${i}" aria-label="Foto zuschneiden">✂</button></figure>`).join('');
   hydratePhotos(box);
 }
 async function addPhotos(files){
   for(const f of files){
-    try{const meta=await readExif(f);const img=await loadImg(f);const full=await reencode(img,1600,.82),thumb=await reencode(img,520,.78);
-      if(!full)throw new Error('enc');const id=uid();S.formPhotos.push({id,isNew:true,full,thumb,meta,url:URL.createObjectURL(thumb)});
+    try{const meta=await readExif(f);const img=await loadImg(f);const c=await cropOpen(img);const {full,thumb}=await photoFromCanvas(c||img,1600);
+      const id=uid();S.formPhotos.push({id,isNew:true,src:img,full,thumb,meta,url:URL.createObjectURL(thumb)});renderFormPhotos();
       if(meta&&!S.photoMeta)S.photoMeta=meta}
     catch(e){toast('Foto konnte nicht gelesen werden')}
   }
@@ -2143,6 +2144,11 @@ document.addEventListener('click',async e=>{
     case 'ask-del':$('#del-confirm').innerHTML=`<div class="confirm"><p>Wirklich löschen? Das lässt sich nicht rückgängig machen.</p><button type="button" class="btn btn-danger" data-act="do-del" data-id="${esc(id)}">Ja, löschen</button><button type="button" class="btn" data-act="no-del">Abbrechen</button></div>`;break;
     case 'no-del':$('#del-confirm').innerHTML='';break;
     case 'do-del':removeRecord(id);break;
+    case 'crop-catch-photo':{const i=Number(a.dataset.i),ph=S.formPhotos[i];if(!ph)break;
+      try{let src=ph.src,meta=ph.meta||null;if(!src){const p=await dbGet('photos',ph.id);if(!p||!p.full)break;src=await loadImg(p.full);meta=p.meta||null}
+        const c=await cropOpen(src);if(!c)break;const {full,thumb}=await photoFromCanvas(c,1600);
+        if(!ph.isNew)S.removedPhotos.push(ph.id);S.formPhotos[i]={id:uid(),isNew:true,src,full,thumb,meta,url:URL.createObjectURL(thumb)};renderFormPhotos()}
+      catch(err){toast('Foto konnte nicht zugeschnitten werden')}break}
     case 'rm-photo':{const p=S.formPhotos.splice(Number(a.dataset.i),1)[0];if(p&&!p.isNew)S.removedPhotos.push(p.id);renderFormPhotos();break}
     case 'pick-on-map':startPick();break;
     case 'meta-coords':if(S.photoMeta&&S.photoMeta.lat!=null){$('#c-coords').value=fmtCoords(S.photoMeta.lat,S.photoMeta.lon);$('#c-spot').value='';setStatus('c-coords-status','Ort aus dem Foto übernommen.','good');updateCatchHints()}break;
