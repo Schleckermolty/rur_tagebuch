@@ -1,6 +1,6 @@
 # Prüfstand der Regeldaten
 
-Erzeugt am 2026-11-13 aus den Dateien in diesem Ordner. Nicht von Hand bearbeiten.
+Erzeugt am 2026-12-03 aus den Dateien in diesem Ordner. Nicht von Hand bearbeiten.
 
 ## Schonzeiten, Mindest- und Höchstmaße in Binnengewässern
 

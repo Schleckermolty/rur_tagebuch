@@ -267,6 +267,23 @@ legend+*{clear:both}
 .thumbs figure{position:relative;margin:0;width:96px;height:96px;border:2px solid var(--ink)}
 .thumbs img{width:100%;height:100%;object-fit:cover;display:block}
 .thumbs button{position:absolute;top:-10px;right:-10px;width:30px;height:30px;border:2px solid var(--ink);background:var(--card);cursor:pointer;font-size:14px;line-height:1}
+.thumbs button.crop-btn{top:auto;right:auto;bottom:-10px;left:-10px}
+.crop-sheet{overflow:hidden;display:flex;flex-direction:column}
+.crop-sheet .sheet-head{flex:none}
+.crop-tools{flex:none;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;padding:10px 16px 0}
+.crop-wrap{flex:1;min-height:0;display:grid;place-items:center;padding:18px 16px}
+.crop-stage{position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;line-height:0;border:2px solid var(--ink)}
+.crop-stage canvas{display:block}
+.crop-box{position:absolute;box-shadow:0 0 0 9999px rgba(0,0,0,.58);outline:2px solid #fff;cursor:move;touch-action:none}
+.crop-box::before,.crop-box::after{content:"";position:absolute;inset:0;pointer-events:none;border:1px solid rgba(255,255,255,.45)}
+.crop-box::before{left:33.33%;right:33.33%;border-top:0;border-bottom:0}
+.crop-box::after{top:33.33%;bottom:33.33%;border-left:0;border-right:0}
+.crop-h{position:absolute;width:30px;height:30px;background:var(--orange);border:2px solid #fff;touch-action:none;z-index:1}
+.crop-h[data-h="nw"]{left:-2px;top:-2px;cursor:nwse-resize}.crop-h[data-h="ne"]{right:-2px;top:-2px;cursor:nesw-resize}
+.crop-h[data-h="sw"]{left:-2px;bottom:-2px;cursor:nesw-resize}.crop-h[data-h="se"]{right:-2px;bottom:-2px;cursor:nwse-resize}
+.crop-sheet .sheet-foot{flex:none;position:static}
+.crop-sheet .sheet-foot .inner{flex-direction:row}
+.crop-sheet .sheet-foot .btn{flex:1}
 .photo-meta{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:2px dashed var(--link)}
 .photo-meta p{margin:0;font-size:15px}
 .photo-meta .actions{margin-top:0}
@@ -690,7 +707,7 @@ textarea.backup{width:100%;min-height:110px;font-family:var(--f-meta);font-size:
       </fieldset>
       <fieldset><legend>Foto &amp; Notiz</legend>
         <div class="thumbs" id="l-photo"></div>
-        <p class="hint">Bis zu drei Fotos, z. B. Köder von beiden Seiten und das Etikett der Verpackung.</p>
+        <p class="hint">Bis zu drei Fotos, z. B. Köder von beiden Seiten und das Etikett der Verpackung. Nach dem Hinzufügen kannst du das Foto zuschneiden, später über ✂.</p>
         <label class="btn file-btn" id="l-file-btn">Foto hinzufügen<input type="file" id="l-file" accept="image/*" multiple></label>
         <label class="f"><span>Notiz</span><textarea id="l-note" placeholder="Läuft am besten am 7-g-Jigkopf, langsam einleiern"></textarea></label>
       </fieldset>
@@ -700,6 +717,25 @@ textarea.backup{width:100%;min-height:110px;font-family:var(--f-meta);font-size:
       <button type="submit" class="btn btn-primary btn-block">Köder speichern</button>
     </div></div>
   </form>
+</section>
+
+<!-- Foto zuschneiden -->
+<section class="sheet crop-sheet" id="sheet-crop" hidden role="dialog" aria-modal="true" aria-labelledby="scr-title">
+  <header class="sheet-head"><h2 class="sheet-title" id="scr-title">Zuschneiden</h2><button type="button" class="icon-btn" data-act="close" data-sheet="sheet-crop" aria-label="Schließen">✕</button></header>
+  <div class="crop-tools">
+    <button type="button" class="chip" data-act="crop-aspect" data-v="free" aria-pressed="true">Frei</button>
+    <button type="button" class="chip" data-act="crop-aspect" data-v="1" aria-pressed="false">Quadrat</button>
+    <button type="button" class="chip" data-act="crop-rotate" aria-label="Um 90 Grad drehen">Drehen ↻</button>
+  </div>
+  <div class="crop-wrap" id="crop-wrap">
+    <div class="crop-stage" id="crop-stage"><canvas id="crop-canvas"></canvas>
+      <div class="crop-box" id="crop-box"><span class="crop-h" data-h="nw"></span><span class="crop-h" data-h="ne"></span><span class="crop-h" data-h="sw"></span><span class="crop-h" data-h="se"></span></div>
+    </div>
+  </div>
+  <div class="sheet-foot"><div class="inner">
+    <button type="button" class="btn" data-act="crop-full">Ganzes Bild</button>
+    <button type="button" class="btn btn-primary" data-act="crop-ok">Übernehmen</button>
+  </div></div>
 </section>
 
 <!-- Köder per Foto wählen -->
@@ -1116,6 +1152,57 @@ function reencode(src,max,q){
   c.getContext('2d').drawImage(src,0,0,c.width,c.height);
   return new Promise(r=>c.toBlob(r,'image/jpeg',q));
 }
+/* ---------- Zuschnitt: Rahmen ziehen, Frei/Quadrat, 90° drehen. Arbeitet im Browser, nichts verlässt das Gerät. ---------- */
+const CROP={src:null,rot:0,aspect:null,r:null,k:1,done:null,drag:null};
+const cropDims=()=>{const W=CROP.src.width||CROP.src.naturalWidth,H=CROP.src.height||CROP.src.naturalHeight;return CROP.rot%2?{w:H,h:W,W,H}:{w:W,h:H,W,H}};
+function cropDraw(ctx,s,ox,oy){ // Quelle gedreht zeichnen, skaliert mit s, verschoben um -ox/-oy (in gedrehten Pixeln)
+  const {W,H}=cropDims();ctx.save();ctx.scale(s,s);ctx.translate(-ox,-oy);
+  if(CROP.rot===1){ctx.translate(H,0);ctx.rotate(Math.PI/2)}else if(CROP.rot===2){ctx.translate(W,H);ctx.rotate(Math.PI)}else if(CROP.rot===3){ctx.translate(0,W);ctx.rotate(-Math.PI/2)}
+  ctx.drawImage(CROP.src,0,0);ctx.restore();
+}
+function cropReset(){const {w,h}=cropDims();
+  if(CROP.aspect){const m=Math.min(w,h)*.9;CROP.r={x:(w-m)/2,y:(h-m)/2,w:m,h:m}}else CROP.r={x:0,y:0,w,h};
+}
+function cropLayout(){
+  const wrap=$('#crop-wrap'),cv=$('#crop-canvas'),{w,h}=cropDims();
+  const aw=Math.max(120,wrap.clientWidth-32-4),ah=Math.max(120,wrap.clientHeight-36-4);
+  CROP.k=Math.min(aw/w,ah/h,1);
+  const dpr=Math.min(2,window.devicePixelRatio||1),dw=Math.round(w*CROP.k),dh=Math.round(h*CROP.k);
+  cv.style.width=dw+'px';cv.style.height=dh+'px';cv.width=Math.round(dw*dpr);cv.height=Math.round(dh*dpr);
+  const ctx=cv.getContext('2d');ctx.imageSmoothingQuality='high';cropDraw(ctx,CROP.k*dpr,0,0);cropBox();
+}
+function cropBox(){const b=$('#crop-box'),r=CROP.r,k=CROP.k;Object.assign(b.style,{left:r.x*k+'px',top:r.y*k+'px',width:r.w*k+'px',height:r.h*k+'px'})}
+function cropOpen(src){
+  return new Promise(res=>{CROP.src=src;CROP.rot=0;CROP.done=res;
+    $$('[data-act="crop-aspect"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v==='free')));CROP.aspect=null;
+    openSheet('sheet-crop');cropReset();requestAnimationFrame(cropLayout)});
+}
+function cropFinish(full){
+  const done=CROP.done;CROP.done=null;if(!done)return;
+  let out=null;
+  if(full!==null){const {w,h}=cropDims(),r=full?{x:0,y:0,w,h}:CROP.r;
+    const s=Math.min(1,1600/Math.max(r.w,r.h)),c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(r.w*s));c.height=Math.max(1,Math.round(r.h*s));
+    const ctx=c.getContext('2d');ctx.imageSmoothingQuality='high';cropDraw(ctx,s,r.x,r.y);out=c}
+  closeSheet('sheet-crop');CROP.src=null;done(out);
+}
+(()=>{const box=$('#crop-box');
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  box.addEventListener('pointerdown',e=>{e.preventDefault();const h=e.target.dataset.h||'move';
+    CROP.drag={h,x:e.clientX,y:e.clientY,r:{...CROP.r},id:e.pointerId};box.setPointerCapture(e.pointerId)});
+  box.addEventListener('pointermove',e=>{const d=CROP.drag;if(!d||d.id!==e.pointerId)return;
+    const {w:W,h:H}=cropDims(),dx=(e.clientX-d.x)/CROP.k,dy=(e.clientY-d.y)/CROP.k,o=d.r,min=Math.max(24,Math.min(W,H)*.06);
+    if(d.h==='move'){CROP.r={...o,x:clamp(o.x+dx,0,W-o.w),y:clamp(o.y+dy,0,H-o.h)};cropBox();return}
+    const west=d.h[1]==='w',north=d.h[0]==='n';
+    let ax=west?o.x+o.w:o.x,ay=north?o.y+o.h:o.y; // fester Gegenpunkt
+    let nw=clamp(west?o.w-dx:o.w+dx,min,west?ax:W-ax),nh=clamp(north?o.h-dy:o.h+dy,min,north?ay:H-ay);
+    if(CROP.aspect){const m=Math.min(Math.max(nw,nh),west?ax:W-ax,north?ay:H-ay);nw=nh=Math.max(min,m)}
+    CROP.r={x:west?ax-nw:ax,y:north?ay-nh:ay,w:nw,h:nh};cropBox()});
+  const end=e=>{if(CROP.drag&&CROP.drag.id===e.pointerId)CROP.drag=null};
+  box.addEventListener('pointerup',end);box.addEventListener('pointercancel',end);
+  window.addEventListener('resize',()=>{if(!$('#sheet-crop').hidden)cropLayout()});
+})();
+async function lurePhotoFromCanvas(c){const full=await reencode(c,1200,.82),thumb=await reencode(c,520,.78);if(!full||!thumb)throw new Error('enc');return {full,thumb}}
 const urlCache=new Map();
 async function photoURL(id,kind){
   const k=id+kind;if(urlCache.has(k))return urlCache.get(k);
@@ -1443,7 +1530,7 @@ function lureFormKind(){const r=$('#l-type').value==='Montage';$$('#form-lure [d
 function renderXTypes(sel){const main=$('#l-type').value;
   $('#l-xtypes').innerHTML=LURE_TYPES.filter(([v])=>v!==main&&v!=='Sonstiges').map(([v])=>`<label><input type="checkbox" value="${esc(v)}" ${sel.includes(v)?'checked':''}>${esc(v)}</label>`).join('')}
 function updateUnit(){const pr=parseNum($('#l-price').value),pk=parseNum($('#l-pack').value)||1;$('#l-unit').textContent=pr!=null&&pk>1?`Stückpreis: ${fmtEuro(pr/pk)}`:''}
-function renderLurePhoto(){const b=$('#l-photo');b.innerHTML=S.lurePhotos.map((ph,i)=>`<figure><img alt="Köderfoto ${i+1}" ${ph.url?`src="${ph.url}"`:`data-photo="${esc(ph.id)}"`}><button type="button" data-act="rm-lure-photo" data-i="${i}" aria-label="Foto entfernen">✕</button></figure>`).join('');hydratePhotos(b);$('#l-file-btn').hidden=S.lurePhotos.length>=3}
+function renderLurePhoto(){const b=$('#l-photo');b.innerHTML=S.lurePhotos.map((ph,i)=>`<figure><img alt="Köderfoto ${i+1}" ${ph.url?`src="${ph.url}"`:`data-photo="${esc(ph.id)}"`}><button type="button" data-act="rm-lure-photo" data-i="${i}" aria-label="Foto entfernen">✕</button><button type="button" class="crop-btn" data-act="crop-lure-photo" data-i="${i}" aria-label="Foto zuschneiden">✂</button></figure>`).join('');hydratePhotos(b);$('#l-file-btn').hidden=S.lurePhotos.length>=3}
 function openLureForm(l){
   S.editLure=l?l.id:null;S.lureTargetsAll=false;S.lurePhotos=l?lurePhotos(l).map(id=>({id,isNew:false})):[];S.lurePhotosRemoved=[];
   $('#sl-title').textContent=l?'Köder bearbeiten':'Köder anlegen';
@@ -1659,7 +1746,7 @@ function show(v){
 }
 let sheetZ=60;
 function openSheet(id){const s=$('#'+id);s.style.zIndex=String(++sheetZ);s.hidden=false;document.body.classList.add('locked');s.scrollTop=0}
-function closeSheet(id){$('#'+id).hidden=true;if(!$$('.sheet').some(s=>!s.hidden))document.body.classList.remove('locked')}
+function closeSheet(id){if(id==='sheet-crop'&&CROP.done){cropFinish(null);return}$('#'+id).hidden=true;if(!$$('.sheet').some(s=>!s.hidden))document.body.classList.remove('locked')}
 /* Update-Banner: wird vom Service-Worker-Code der installierten App aufgerufen. Kein automatisches Neuladen, damit offene Formulare nicht verloren gehen. */
 window.rurUpdateReady=()=>{$('#update-bar').hidden=false};
 function toast(msg){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,2600)}
@@ -2002,6 +2089,15 @@ document.addEventListener('click',async e=>{
     case 'lure-targets-all':{const sel=$$('#l-targets input:checked').map(i=>i.value);S.lureTargetsAll=true;renderLureTargets(sel);break}
     case 'lure-filter':S.lureFilter=a.dataset.type;renderLures();break;
     case 'rm-gear-photo':{const ph=S.gearPhotos.splice(Number(a.dataset.i),1)[0];if(ph&&!ph.isNew)S.gearPhotosRemoved.push(ph.id);renderGearPhoto();break}
+    case 'crop-lure-photo':{const i=Number(a.dataset.i),ph=S.lurePhotos[i];if(!ph)break;
+      try{let src=ph.src;if(!src){const p=await dbGet('photos',ph.id);if(!p||!p.full)break;src=await loadImg(p.full)}
+        const c=await cropOpen(src);if(!c)break;const {full,thumb}=await lurePhotoFromCanvas(c);
+        if(!ph.isNew)S.lurePhotosRemoved.push(ph.id);S.lurePhotos[i]={id:uid(),isNew:true,src,full,thumb,url:URL.createObjectURL(thumb)};renderLurePhoto()}
+      catch(err){toast('Foto konnte nicht zugeschnitten werden')}break}
+    case 'crop-aspect':{CROP.aspect=a.dataset.v==='1'?1:null;$$('[data-act="crop-aspect"]').forEach(b=>b.setAttribute('aria-pressed',String(b===a)));cropReset();cropBox();break}
+    case 'crop-rotate':CROP.rot=(CROP.rot+1)%4;cropReset();cropLayout();break;
+    case 'crop-ok':cropFinish(false);break;
+    case 'crop-full':cropFinish(true);break;
     case 'rm-lure-photo':{const ph=S.lurePhotos.splice(Number(a.dataset.i),1)[0];if(ph&&!ph.isNew)S.lurePhotosRemoved.push(ph.id);renderLurePhoto();break}
     case 'lure-view':S.lureView=a.dataset.v;renderLures();break;
     case 'pick-lure-photo':{const ls=lures().filter(l=>(l.qty!==0&&isBait(l))||l.id===$('#c-lure').value).sort((x,y)=>x.name.localeCompare(y.name,'de'));$('#lurepick-grid').innerHTML=ls.length?ls.map(l=>lureTile(l,'pick-lure')).join(''):'<li class="empty" style="grid-column:1/-1"><b>Box ist leer</b>Leg zuerst Köder in der Köderbox an.</li>';hydratePhotos($('#lurepick-grid'));openSheet('sheet-lurepick');break}
@@ -2067,7 +2163,7 @@ $('#r-rods').addEventListener('change',()=>{setTodayRods($$('#r-rods input:check
 $('#l-type').addEventListener('change',()=>{renderXTypes($$('#l-xtypes input:checked').map(i=>i.value));lureFormKind()});
 $('#set-targets').addEventListener('change',async()=>{await saveSettings({myTargets:$$('#set-targets input:checked').map(i=>i.value)});renderLures()});$('#r-clarity').addEventListener('change',renderReco);
 $('#g-file').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f||S.gearPhotos.length>=1)return;try{const img=await loadImg(f);const full=await reencode(img,1200,.82),thumb=await reencode(img,520,.78);S.gearPhotos.push({id:uid(),isNew:true,full,thumb,url:URL.createObjectURL(thumb)})}catch(err){toast('Foto konnte nicht gelesen werden')}renderGearPhoto()});
-$('#l-file').addEventListener('change',async e=>{const fs=[...e.target.files].slice(0,3-S.lurePhotos.length);e.target.value='';for(const f of fs){try{const img=await loadImg(f);const full=await reencode(img,1200,.82),thumb=await reencode(img,520,.78);S.lurePhotos.push({id:uid(),isNew:true,full,thumb,url:URL.createObjectURL(thumb)})}catch(err){toast('Foto konnte nicht gelesen werden')}}renderLurePhoto()});
+$('#l-file').addEventListener('change',async e=>{const fs=[...e.target.files].slice(0,3-S.lurePhotos.length);e.target.value='';for(const f of fs){try{const img=await loadImg(f);const c=await cropOpen(img);const {full,thumb}=await lurePhotoFromCanvas(c||img);S.lurePhotos.push({id:uid(),isNew:true,src:img,full,thumb,url:URL.createObjectURL(thumb)});renderLurePhoto()}catch(err){toast('Foto konnte nicht gelesen werden')}}renderLurePhoto()});
 $('#c-lure').addEventListener('change',()=>{const l=lures().find(x=>x.id===$('#c-lure').value);if(l){$('#c-bait').value=l.name;if(l.rigId&&rigs().some(r=>r.id===l.rigId))$('#c-rigitem').value=l.rigId}});
 $('#c-bait').addEventListener('input',()=>{const l=lures().find(x=>x.id===$('#c-lure').value);if(l&&$('#c-bait').value.trim().toLowerCase()!==l.name.toLowerCase())$('#c-lure').value=''});
 $$('input[name="set-sec"]').forEach(r=>r.addEventListener('change',async e=>{await saveSettings({sections:e.target.value});renderSettings();show(S.view==='info'?'info':e.target.value==='jagd'?'jagd':'faenge')}));
