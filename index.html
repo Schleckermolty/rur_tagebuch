@@ -473,7 +473,7 @@ textarea.backup{width:100%;min-height:110px;font-family:var(--f-meta);font-size:
     <div class="view-head">
       <h1 class="display">Info</h1>
       <div class="brush" aria-hidden="true"></div>
-      <div class="meta">Version 0.9.13</div>
+      <div class="meta">Version 0.9.14</div>
     </div>
     <div class="info-grid">
       <article class="card"><div class="bd" style="gap:10px">
@@ -908,7 +908,15 @@ const spotWater=sp=>sp?(sp.waterType||'Süßwasser'):null;
 const RIGS=['Texas Rig','Carolina Rig','Dropshot','Jigkopf','Free Rig','Wobbler','Spinner','Spinnerbait','Köderfisch','Pose','Grundmontage'];
 const BAITS=['Nays CRW 35','Craby Lui'];
 /* Grundprofile je Zielfisch: passende Ködertypen und Längen in cm. Ausgangspunkt, eigene Fänge zählen stärker. */
-const LURE_TYPES=[['Gummifisch','Gummifisch / Shad'],['Twister'],['Creature / Krebs'],['Finesse / No-Action'],['Wobbler'],['Jerkbait'],['Swimbait'],['Spinner'],['Blinker'],['Spinnerbait'],['Chatterbait','Chatterbait / Bladed Jig'],['Jig'],['Oberflächenköder'],['Pilker'],['Fliege'],['Montage','Montage (Jigkopf, Haken, Blei)'],['Zubehör'],['Sonstiges']];
+/* Ködertypen in Gruppen nach Hecht & Barsch (Softbaits, Hardbaits, Blechköder). Werte bleiben stabil, nur Gruppe und Beschriftung sind neu. */
+const LURE_GROUPS=[
+  ['Softbaits',[['Gummifisch','Gummifisch / Shad'],['Twister','Twister / Grub'],['Creature / Krebs'],['Finesse / No-Action']]],
+  ['Hardbaits',[['Wobbler'],['Crankbait'],['Jerkbait'],['Swimbait','Swimbait / Glidebait'],['Oberflächenköder']]],
+  ['Blechköder',[['Spinner'],['Jig-Spinner','Jig-Spinner / Tailspinner'],['Spinnerbait'],['Chatterbait','Chatterbait / Bladed Jig'],['Vibrationsköder','Vibrationsköder / Blade Bait'],['Blinker'],['Zocker','Zocker / Metallköder'],['Pilker']]],
+  ['Weitere Köder',[['Jig'],['Fliege'],['Sonstiges']]],
+  ['Montage & Zubehör',[['Montage','Montage (Jigkopf, Haken, Blei)'],['Zubehör']]]
+];
+const LURE_TYPES=LURE_GROUPS.flatMap(([,t])=>t);
 const SOFT_TYPES=['Gummifisch','Twister','Creature / Krebs','Finesse / No-Action'];
 /* Montage: eigene Einträge in der Köderbox (Jigkopf, Offsethaken …), am Köder als Standard verknüpft, beim Fang überschreibbar */
 const RIG_KINDS=['Jigkopf','Offsethaken','Cheburashka','Bullet-Blei (Texas)','Dropshot-Blei','Tungsten-Jig','Wurmhaken','Sonstiges'];
@@ -931,22 +939,22 @@ function castTxt(r){const c=castOf(r);if(!c)return r&&r.cast?r.cast:'';return (c
 function migrateCast(r){if(r.type!=='rod'||r.castMax!=null||!r.cast)return null;const c=parseCast(r.cast);if(!c)return null;
   const u={...r,castMin:c.min||null,castMax:c.max};if(c.oz)u.castFrom=r.cast;delete u.cast;return u}
 const PROFILE={
-  Zander:{t:['Gummifisch','Twister','Creature / Krebs','Finesse / No-Action','Jig','Wobbler'],min:7,max:13},
-  Barsch:{t:['Gummifisch','Twister','Creature / Krebs','Finesse / No-Action','Spinner','Wobbler','Jig','Chatterbait'],min:3,max:9},
-  Hecht:{t:['Gummifisch','Twister','Wobbler','Jerkbait','Swimbait','Spinnerbait','Chatterbait','Blinker'],min:10,max:25},
-  Rapfen:{t:['Blinker','Jerkbait','Wobbler','Spinner'],min:6,max:13},
+  Zander:{t:['Gummifisch','Twister','Creature / Krebs','Finesse / No-Action','Jig','Wobbler','Vibrationsköder','Zocker'],min:7,max:13},
+  Barsch:{t:['Gummifisch','Twister','Creature / Krebs','Finesse / No-Action','Spinner','Wobbler','Jig','Chatterbait','Crankbait','Vibrationsköder','Jig-Spinner','Zocker'],min:3,max:9},
+  Hecht:{t:['Gummifisch','Twister','Wobbler','Jerkbait','Swimbait','Spinnerbait','Chatterbait','Blinker','Crankbait'],min:10,max:25},
+  Rapfen:{t:['Blinker','Jerkbait','Wobbler','Spinner','Jig-Spinner','Zocker'],min:6,max:13},
   Wels:{t:['Gummifisch','Twister','Swimbait','Wobbler'],min:12,max:30},
   Huchen:{t:['Gummifisch','Wobbler','Swimbait'],min:12,max:25},
-  Bachforelle:{t:['Spinner','Wobbler','Blinker'],min:2,max:7},
-  Regenbogenforelle:{t:['Spinner','Wobbler','Blinker'],min:2,max:7},
+  Bachforelle:{t:['Spinner','Wobbler','Blinker','Crankbait'],min:2,max:7},
+  Regenbogenforelle:{t:['Spinner','Wobbler','Blinker','Crankbait'],min:2,max:7},
   Seeforelle:{t:['Wobbler','Blinker','Spinner'],min:5,max:14},
   Äsche:{t:['Fliege','Spinner'],min:1,max:4},
-  Döbel:{t:['Wobbler','Spinner','Creature / Krebs','Oberflächenköder'],min:3,max:7},
-  Aland:{t:['Spinner','Wobbler'],min:3,max:6},
+  Döbel:{t:['Wobbler','Spinner','Creature / Krebs','Oberflächenköder','Crankbait'],min:3,max:7},
+  Aland:{t:['Spinner','Wobbler','Crankbait'],min:3,max:6},
   Barbe:{t:['Creature / Krebs','Jig'],min:3,max:7},
   Meerforelle:{t:['Blinker','Wobbler','Fliege'],min:5,max:12},
-  Dorsch:{t:['Pilker','Gummifisch','Jig'],min:8,max:20},
-  Makrele:{t:['Pilker','Blinker','Jig'],min:3,max:8},
+  Dorsch:{t:['Pilker','Gummifisch','Jig','Zocker'],min:8,max:20},
+  Makrele:{t:['Pilker','Blinker','Jig','Zocker'],min:3,max:8},
   Wolfsbarsch:{t:['Wobbler','Gummifisch','Oberflächenköder'],min:8,max:15},
   Hornhecht:{t:['Blinker','Wobbler'],min:4,max:10},
   'Mahi Mahi':{t:['Oberflächenköder','Wobbler','Jig'],min:10,max:25},
@@ -1558,7 +1566,7 @@ function openLureForm(l){
   v('#l-name',l&&l.name);v('#l-brand',l&&l.brand);v('#l-type',l&&l.lureType);v('#l-size',l&&l.size!=null?fmtN(l.size):'');v('#l-weight',l&&l.weight!=null?fmtN(l.weight):'');
   v('#l-color',l&&l.color);v('#l-colortype',l&&l.colorType);v('#l-depth',l&&l.depth);v('#l-buoy',l&&l.buoyancy);$('#l-uv').checked=!!(l&&l.uv);v('#l-qty',l&&l.qty);
   v('#l-bought',l&&l.bought);v('#l-shop',l&&l.shop);v('#l-price',l&&l.price!=null?fmtN(l.price,2):'');v('#l-pack',l&&l.pack&&l.pack>1?l.pack:'');v('#l-note',l&&l.note);
-  $('#l-type').innerHTML='<option value="">–</option>'+LURE_TYPES.map(([v,lb])=>`<option value="${esc(v)}">${esc(lb||v)}</option>`).join('');
+  $('#l-type').innerHTML='<option value="">–</option>'+LURE_GROUPS.map(([g,t])=>`<optgroup label="${esc(g)}">${t.map(([v,lb])=>`<option value="${esc(v)}">${esc(lb||v)}</option>`).join('')}</optgroup>`).join('');
   const lt=l&&l.lureType&&!LURE_TYPES.some(([v])=>v===l.lureType)?l.lureType:null;if(lt)$('#l-type').insertAdjacentHTML('beforeend',`<option value="${esc(lt)}">${esc(lt)}</option>`);
   v('#l-type',l&&l.lureType);renderXTypes(l?l.extraTypes||[]:[]);
   $('#l-rigid').innerHTML='<option value="">keine</option>'+rigs().filter(r=>r.qty!==0||(l&&r.id===l.rigId)).sort((a,b)=>(a.weight??0)-(b.weight??0)).map(r=>`<option value="${esc(r.id)}">${esc(rigName(r))}</option>`).join('');
