@@ -487,7 +487,7 @@ textarea.backup{width:100%;min-height:110px;font-family:var(--f-meta);font-size:
           <input type="radio" name="set-sec" id="set-sec-b" value="both"><label for="set-sec-b">Beides</label>
         </div>
       </div></article>
-      <article class="card" id="mytargets-card"><div class="bd" style="gap:10px">
+      <article class="card" id="mytargets-card" data-area="angeln"><div class="bd" style="gap:10px">
         <h2>Meine Zielfische</h2>
         <p>Nur diese Arten erscheinen bei Tackle, im Köderformular und in der Köderempfehlung. Ohne Auswahl siehst du alle.</p>
         <div class="targets" id="set-targets"></div>
@@ -501,7 +501,7 @@ textarea.backup{width:100%;min-height:110px;font-family:var(--f-meta);font-size:
         <button type="button" class="btn btn-sm" data-act="add-species" style="align-self:flex-start">Art hinzufügen</button>
         <p class="status" id="set-sp-status" role="status"></p>
       </div></article>
-      <article class="card"><div class="bd" style="gap:10px">
+      <article class="card" data-area="angeln"><div class="bd" style="gap:10px">
         <h2>Schonzeiten &amp; Maße</h2>
         <label class="f"><span>Dein Bundesland</span><select id="home-state"></select></label>
         <p class="hint">Wird verwendet, wenn ein Fang keinen Ort hat. Mit Ort erkennt die App das Bundesland selbst, an Grenzgewässern beide.</p>
@@ -509,7 +509,7 @@ textarea.backup{width:100%;min-height:110px;font-family:var(--f-meta);font-size:
         <p class="hint" id="rules-source" style="line-height:1.5"></p>
         <p class="hint">Ohne Gewähr. Maßgeblich sind die Verordnung des Landes und die Gewässerordnung deines Vereins, die strenger sein kann. Fangbegrenzungen pro Tag sind nicht enthalten.</p>
       </div></article>
-      <article class="card"><div class="bd" style="gap:10px">
+      <article class="card" data-area="angeln"><div class="bd" style="gap:10px">
         <h2>Temperatur-Richtwerte</h2>
         <p class="hint">Wassertemperatur in °C. Physiologische Werte aus der Fachliteratur: in welchem Bereich Fische aktiv sind und ab wann es kritisch wird. Faustregel, keine Beißgarantie.</p>
         <div style="overflow-x:auto"><table class="season" id="act-table"></table></div>
@@ -522,7 +522,7 @@ textarea.backup{width:100%;min-height:110px;font-family:var(--f-meta);font-size:
           <li>Karte: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</li>
           <li>Mondphase: wird auf dem Gerät berechnet</li>
           <li>Ländergrenzen: <a href="https://github.com/isellsoap/deutschlandGeoJSON" target="_blank" rel="noopener">deutschlandGeoJSON</a>, vereinfacht</li>
-          <li>Schonzeiten und Maße: Fischereiverordnungen der Länder, Stand 02.10.2026</li>
+          <li data-area="angeln">Schonzeiten und Maße: Fischereiverordnungen der Länder, Stand 02.10.2026</li>
         </ul>
       </div></article>
     </div>
@@ -1746,6 +1746,7 @@ function show(v){
   if(!allowed(S.section))S.section=allowed('angeln')?'angeln':'jagd';
   $('.switch').hidden=sections()!=='both';
   $$('.nav li[data-sec]').forEach(li=>li.hidden=li.dataset.sec!==S.section);
+  $$('[data-area]').forEach(el=>el.hidden=!allowed(el.dataset.area));
   $$('.view').forEach(el=>el.hidden=el.dataset.view!==v);
   $$('.nav [data-go]').forEach(b=>b.setAttribute('aria-current',b.dataset.go===v?'page':'false'));
   $('#sw-angeln').setAttribute('aria-pressed',String(S.section==='angeln'));$('#sw-jagd').setAttribute('aria-pressed',String(S.section==='jagd'));
