@@ -1758,14 +1758,19 @@ function openCatchList(ids){
   $('#detail-body').innerHTML=`<h3 class="detail-title">${list.length} Fänge</h3><div class="meta">${esc(placeOf(list[0]))}</div><ul class="mini-list">${list.map(c=>`<li><button type="button" data-act="open-catch" data-id="${esc(c.id)}"><span>${esc(c.species)}${c.lengthCm!=null?' · '+fmtN(c.lengthCm)+' cm':''}</span><small>${esc(fmtDate(c.dt))}</small></button></li>`).join('')}</ul>`;
   openSheet('sheet-detail');
 }
-function startPick(){S.pick=true;closeSheet('sheet-spot');show('spots');$('#pickbar').hidden=false;$('#pickbar').scrollIntoView({block:'start'})}
-function endPick(){S.pick=false;$('#pickbar').hidden=true}
+function startPick(){S.pick=true;navSync();closeSheet('sheet-spot');show('spots');$('#pickbar').hidden=false;$('#pickbar').scrollIntoView({block:'start'})}
+function endPick(){if(!S.pick)return;S.pick=false;$('#pickbar').hidden=true;navSync()}
 
 /* ---------- Ansichten & Blätter ---------- */
-function show(v){
+function homeView(){return sections()==='jagd'?'jagd':'faenge'}
+function show(v,fromBack){
   if(!['faenge','spots','koeder','info','jagd'].includes(v))v='faenge';
   if((v==='faenge'||v==='spots'||v==='koeder')&&!allowed('angeln'))v='jagd';
   if(v==='jagd'&&!allowed('jagd'))v='faenge';
+  if(NAV.ready&&!fromBack&&v!==S.view){ // Reiterverlauf für die Zurück-Taste, ohne Dopplungen
+    if(v===homeView())NAV.views=[];
+    else{NAV.views=NAV.views.filter(x=>x!==v&&x!==S.view);NAV.views.push(S.view);if(NAV.views.length>6)NAV.views.shift()}
+  }
   S.view=v;if(v!=='info')S.section=v==='jagd'?'jagd':'angeln';
   if(!allowed(S.section))S.section=allowed('angeln')?'angeln':'jagd';
   $('.switch').hidden=sections()!=='both';
@@ -1776,11 +1781,41 @@ function show(v){
   $('#sw-angeln').setAttribute('aria-pressed',String(S.section==='angeln'));$('#sw-jagd').setAttribute('aria-pressed',String(S.section==='jagd'));
   if(v==='spots')ensureMap();
   if(!S.pick)window.scrollTo(0,0);
-  try{history.replaceState(null,'','#'+v)}catch(e){}
+  try{history.replaceState(history.state,'','#'+v)}catch(e){}
+  navSync();
 }
+/* Zurück-Taste (Android) und Wischgeste: Jede offene Ebene (Blatt, Reiter abseits der Startseite, Spot-Auswahl auf der Karte)
+   bekommt einen Eintrag im Browserverlauf. Zurück schließt die oberste Ebene, auf der Startseite beendet es die App. */
+const NAV={ready:false,d:0,busy:false,t:0,views:[]};
+function navLayers(){return $$('.sheet').filter(s=>!s.hidden&&s.id!=='sheet-welcome')}
+function navWant(){return NAV.views.length+navLayers().length+(S.pick?1:0)}
+function navSync(){if(!NAV.ready)return;clearTimeout(NAV.t);NAV.t=setTimeout(()=>{
+  if(NAV.busy)return;const w=navWant();
+  try{
+    while(NAV.d<w){NAV.d++;history.pushState({rr:NAV.d},'')}
+    if(w<NAV.d){NAV.busy=true;history.go(w-NAV.d);
+      setTimeout(()=>{if(!NAV.busy)return;NAV.busy=false;NAV.d=(history.state&&history.state.rr)||0;navSync()},800)}
+  }catch(e){}
+},0)}
+function navBack(){
+  const open=navLayers().sort((a,b)=>(+b.style.zIndex||0)-(+a.style.zIndex||0))[0];
+  if(open){if(open.dataset.dirty&&!confirm('Ungespeicherte Eingaben verwerfen?'))return;closeSheet(open.id);return}
+  if(S.pick){endPick();openSheet('sheet-spot');return}
+  const v=NAV.views.pop();if(v)show(v,true);
+}
+window.addEventListener('popstate',e=>{
+  const i=(e.state&&e.state.rr)||0;
+  if(NAV.busy){NAV.busy=false;NAV.d=i;navSync();return}
+  let n=Math.max(1,NAV.d-i);NAV.d=i;
+  while(n-->0)navBack();
+  try{history.replaceState(history.state,'','#'+S.view)}catch(err){}
+  navSync();
+});
+document.addEventListener('input',e=>{const sh=e.target.closest&&e.target.closest('.sheet');if(sh&&sh.querySelector('form'))sh.dataset.dirty='1'},true);
+document.addEventListener('change',e=>{const sh=e.target.closest&&e.target.closest('.sheet');if(sh&&sh.querySelector('form'))sh.dataset.dirty='1'},true);
 let sheetZ=60;
-function openSheet(id){const s=$('#'+id);s.style.zIndex=String(++sheetZ);s.hidden=false;document.body.classList.add('locked');s.scrollTop=0}
-function closeSheet(id){if(id==='sheet-crop'&&CROP.done){cropFinish(null);return}$('#'+id).hidden=true;if(!$$('.sheet').some(s=>!s.hidden))document.body.classList.remove('locked')}
+function openSheet(id){const s=$('#'+id);s.style.zIndex=String(++sheetZ);s.hidden=false;s.dataset.dirty='';document.body.classList.add('locked');s.scrollTop=0;navSync()}
+function closeSheet(id){if(id==='sheet-crop'&&CROP.done){cropFinish(null);return}$('#'+id).hidden=true;if(!$$('.sheet').some(s=>!s.hidden))document.body.classList.remove('locked');navSync()}
 /* Update-Banner: wird vom Service-Worker-Code der installierten App aufgerufen. Kein automatisches Neuladen, damit offene Formulare nicht verloren gehen. */
 window.rurUpdateReady=()=>{$('#update-bar').hidden=false};
 function toast(msg){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,2600)}
@@ -2205,7 +2240,7 @@ $('#g-file').addEventListener('change',async e=>{const f=e.target.files[0];e.tar
 $('#l-file').addEventListener('change',async e=>{const fs=[...e.target.files].slice(0,3-S.lurePhotos.length);e.target.value='';for(const f of fs){try{const img=await loadImg(f);const c=await cropOpen(img);const {full,thumb}=await lurePhotoFromCanvas(c||img);S.lurePhotos.push({id:uid(),isNew:true,src:img,full,thumb,url:URL.createObjectURL(thumb)});renderLurePhoto()}catch(err){toast('Foto konnte nicht gelesen werden')}}renderLurePhoto()});
 $('#c-lure').addEventListener('change',()=>{const l=lures().find(x=>x.id===$('#c-lure').value);if(l){$('#c-bait').value=l.name;if(l.rigId&&rigs().some(r=>r.id===l.rigId))$('#c-rigitem').value=l.rigId}});
 $('#c-bait').addEventListener('input',()=>{const l=lures().find(x=>x.id===$('#c-lure').value);if(l&&$('#c-bait').value.trim().toLowerCase()!==l.name.toLowerCase())$('#c-lure').value=''});
-$$('input[name="set-sec"]').forEach(r=>r.addEventListener('change',async e=>{await saveSettings({sections:e.target.value});renderSettings();show(S.view==='info'?'info':e.target.value==='jagd'?'jagd':'faenge')}));
+$$('input[name="set-sec"]').forEach(r=>r.addEventListener('change',async e=>{await saveSettings({sections:e.target.value});NAV.views=[];renderSettings();show(S.view==='info'?'info':e.target.value==='jagd'?'jagd':'faenge')}));
 $('#bk-file').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)restoreBackup(f)});
 $('#map-year').addEventListener('change',e=>{S.mapYear=e.target.value==='Alle'?'Alle':Number(e.target.value);renderMapControls();drawMarkers();fitMap()});
 $('#map-species').addEventListener('change',e=>{S.mapSpecies=e.target.value;renderMapControls();drawMarkers();fitMap()});
@@ -2235,8 +2270,10 @@ document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const open=$$
   for(const c of catches().filter(c=>!c.tripId&&!c.example).sort((a,b)=>a.dt.localeCompare(b.dt)))await assignTrip(c,null);
   if(DB.db&&navigator.storage&&navigator.storage.persist){try{navigator.storage.persist()}catch(e){}}
   const h=(location.hash||'').slice(1);
+  try{history.replaceState({rr:0},'')}catch(e){}
   renderAll();
-  show(['faenge','spots','koeder','info','jagd'].includes(h)?h:sections()==='jagd'?'jagd':'faenge');
+  show(['faenge','spots','koeder','info','jagd'].includes(h)?h:homeView());
+  NAV.ready=true;navSync();
   if(!settings().sections)openSheet('sheet-welcome');
   try{const r=await fetch('daten/aktivitaet.json',{cache:'no-cache'});if(r.ok){const ds=await r.json();if(ds&&ds.format===1&&(ds.stand||'')>=ACT_STAND&&Array.isArray(ds.eintraege)){ACT=ds;ACT_STAND=ds.stand;renderActInfo();renderAct()}}}catch(e){}
   try{const r=await fetch('daten/schonzeiten-binnen.json',{cache:'no-cache'});if(r.ok){const ds=await r.json();if(ds&&ds.format===1&&(ds.stand||'')>=RULES_STAND&&Array.isArray(ds.eintraege)&&ds.eintraege.length){RULES=rulesFromDs(ds);RULES_STAND=ds.stand;renderAll()}}}catch(e){}
