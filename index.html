@@ -440,6 +440,7 @@ textarea.backup{width:100%;min-height:110px;font-family:var(--f-meta);font-size:
     </div>
     <div id="pane-geraet" hidden>
       <div class="rules" id="gear-due" style="margin-top:14px"></div>
+      <div class="rules" id="gear-fit" style="margin-top:14px"></div>
       <div class="actions" style="margin-top:14px"><button type="button" class="btn btn-primary" data-act="new-gear" data-kind="rod">+ Rute</button><button type="button" class="btn btn-primary" data-act="new-gear" data-kind="reel">+ Rolle</button></div>
       <h2 class="sub-h">Ruten</h2>
       <ul class="cards" id="rod-list"></ul>
@@ -473,7 +474,7 @@ textarea.backup{width:100%;min-height:110px;font-family:var(--f-meta);font-size:
     <div class="view-head">
       <h1 class="display">Info</h1>
       <div class="brush" aria-hidden="true"></div>
-      <div class="meta">Version 0.9.15</div>
+      <div class="meta">Version 0.9.16</div>
     </div>
     <div class="info-grid">
       <article class="card"><div class="bd" style="gap:10px">
@@ -1642,6 +1643,29 @@ function renderGear(){
   $('#gear-due').innerHTML=due.map(x=>`<div class="rule ${x.st.st==='due'?'stop':'info'}"><b>${esc(x.st.label)}</b>${esc(reelName(x.sp.reelId))} · ${esc(x.sp.label||'Spule')}: ${esc(lineDesc(x.sp))}<small>${esc(x.st.text)}${x.st.iv&&x.st.iv.note?' · Intervall '+esc(x.st.iv.note):''}</small></div>`).join('');
   const dueN=spools().filter(sp=>spoolState(sp).st==='due').length;
   S.gearDue=dueN;
+  $('#gear-fit').innerHTML=gearFit();
+}
+/* Abgleich Ruten ↔ Köderbox. Nur Fakten aus den eigenen Daten: welche vorrätigen Köder (mit Montage) in keinem Wurfgewicht liegen. Keine Wertung, keine Kaufhinweise. */
+function gearFit(){
+  const rs=rods().filter(r=>castOf(r));if(!rs.length)return'';
+  const box=lures().filter(l=>isBait(l)&&l.qty!==0),wl=box.map(l=>({l,w:totalWeight(l)})).filter(x=>x.w!=null);if(!wl.length)return'';
+  const cs=rs.map(castOf).sort((a,b)=>a.min-b.min),span=[];
+  for(const c of cs){const z=span[span.length-1];if(z&&c.min<=z.max)z.max=Math.max(z.max,c.max);else span.push({min:c.min,max:c.max})}
+  const inR=w=>cs.some(c=>w>=c.min&&w<=c.max),inT=w=>cs.some(c=>w>=c.min*(1-CAST_TOL)&&w<=c.max*(1+CAST_TOL));
+  const out=wl.filter(x=>!inR(x.w)&&!inT(x.w)).sort((a,b)=>a.w-b.w),grenz=wl.filter(x=>!inR(x.w)&&inT(x.w)).sort((a,b)=>a.w-b.w);
+  const lst=a=>a.slice(0,8).map(x=>`<button type="button" class="linkish" data-act="open-lure" data-id="${esc(x.l.id)}">${esc(x.l.name)}</button> (${fmtN(x.w)} g)`).join(', ')+(a.length>8?` und ${a.length-8} weitere`:'');
+  const mt=myTargets(),spp=(mt.length?mt:[...new Set(wl.flatMap(x=>x.l.targets||[]))]);
+  const noSp=spp.filter(sp=>{const m=wl.filter(x=>(x.l.targets||[]).includes(sp));return m.length&&!m.some(x=>inR(x.w))});
+  const noW=box.length-wl.length,noC=rods().length-rs.length;
+  const rows=[];
+  if(out.length)rows.push(`${out.length} ${out.length===1?'Köder liegt':'Köder liegen'} außerhalb der Wurfgewichte: ${lst(out)}.`);
+  if(grenz.length)rows.push(`${grenz.length} ${grenz.length===1?'Köder liegt':'Köder liegen'} bis 10 % außerhalb: ${lst(grenz)}.`);
+  if(noSp.length)rows.push(`Für ${esc(noSp.join(', '))} markierte Köder liegen alle außerhalb der Wurfgewichte.`);
+  if(!rows.length)rows.push(`Alle ${wl.length} Köder mit Gewicht liegen im Wurfgewicht mindestens einer Rute.`);
+  const sm=[`Wurfgewicht deiner Ruten: ${span.map(z=>(z.min?fmtN(z.min)+'–':'bis ')+fmtN(z.max)+' g').join(', ')}. Köder mit Standard-Montage gerechnet, nur vorrätige.`];
+  if(noW)sm.push(`${noW} ${noW===1?'Köder':'Köder'} ohne Gewicht nicht geprüft.`);
+  if(noC)sm.push(`${noC} ${noC===1?'Rute':'Ruten'} ohne Wurfgewicht nicht berücksichtigt.`);
+  return `<div class="rule"><b>Ruten und Köderbox</b>${rows.map(x=>`<span style="display:block">${x}</span>`).join('')}<small>${esc(sm.join(' '))}</small></div>`;
 }
 function gearKindName(k){return{rod:'Rute',reel:'Rolle',spool:'Spule'}[k]}
 function openGear(id){
